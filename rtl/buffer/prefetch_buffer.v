@@ -5,38 +5,52 @@ module prefetch_buffer #(
     input wire clk,
     input wire rst,
 
-    // Data received from memory
+    // Incoming prefetched data
     input wire prefetch_write,
     input wire [DATA_WIDTH-1:0] prefetch_data_in,
 
-    // Request from channel
+    // Request to consume prefetched data
     input wire prefetch_read,
 
     // Output data
     output wire [DATA_WIDTH-1:0] prefetch_data_out,
 
-    // Buffer status
+    // Status signals
+    output wire data_valid,
+    output wire data_ready,
     output wire full,
     output wire empty
 );
 
-fifo #(
-    .DATA_WIDTH(DATA_WIDTH),
-    .DEPTH(DEPTH)
-) PREFETCH_FIFO (
+    // -----------------------------------------
+    // FIFO CONNECTION
+    // -----------------------------------------
 
-    .clk(clk),
-    .rst(rst),
+    fifo #(
+        .DATA_WIDTH(DATA_WIDTH),
+        .DEPTH(DEPTH)
+    ) PREFETCH_FIFO (
 
-    .wr_en(prefetch_write),
-    .rd_en(prefetch_read),
+        .clk(clk),
+        .rst(rst),
 
-    .din(prefetch_data_in),
-    .dout(prefetch_data_out),
+        .wr_en(prefetch_write && data_ready),
+        .rd_en(prefetch_read && data_valid),
 
-    .full(full),
-    .empty(empty)
+        .din(prefetch_data_in),
+        .dout(prefetch_data_out),
 
-);
+        .full(full),
+        .empty(empty)
+
+    );
+
+    // -----------------------------------------
+    // STATUS SIGNALS
+    // -----------------------------------------
+
+    assign data_valid = !empty;
+
+    assign data_ready = !full;
 
 endmodule

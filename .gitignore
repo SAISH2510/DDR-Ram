@@ -1,0 +1,52 @@
+# Simulation executables
+*.out
+*.vvp
+*.vcd
+*.fst
+*.lxt
+*.lxt2
+*.ghw
+
+# GTKWave
+*.gtkw
+
+# Compiled binaries
+*.o
+*.exe
+*.bin
+
+# Synthesis outputs
+*.net
+*.blif
+*.edf
+*.edif
+*.json
+
+# Logs and reports
+*.log
+*.rpt
+*.report
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+
+# Python cache
+__pycache__/
+*.pyc
+
+# VS Code workspace settings
+.vscode/
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary build directories
+build/
+output/
+results/
