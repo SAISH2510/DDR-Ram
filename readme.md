@@ -115,23 +115,22 @@ QUAD_DDR_RAM/
 
 ## Compilation
 
-The current host-to-memory path can be compiled using Icarus Verilog:
+The current host-to-memory path can be compiled using Icarus Verilog 12 or
+newer. From the repository root in PowerShell:
 
-```bash
-iverilog -g2012 -s quad_ddr_top -o quad_ram \
-rtl/memory/memory_mapper.v \
-rtl/memory/memory_array.v \
-rtl/memory/bank_controller.v \
-rtl/channels/channel_interface.v \
-rtl/channels/channel_controller.v \
-rtl/top/quad_ddr_top.v
+```powershell
+iverilog -g2012 -Wall -s quad_ddr_top -o quad_ram `
+  rtl\memory\memory_mapper.v `
+  rtl\memory\memory_array.v `
+  rtl\memory\bank_controller.v `
+  rtl\channel\channel_interface.v `
+  rtl\channel\channel_controller.v `
+  rtl\top\quad_ddr_top.v
 ```
 
-Run the generated simulation executable:
+This compiles the top-level RTL. A testbench is needed to generate simulation
+stimulus before running the output with `vvp quad_ram`.
 
-```bash
-vvp quad_ram
-```
 
 ## Verification
 

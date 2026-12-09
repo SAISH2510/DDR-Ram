@@ -56,10 +56,15 @@ module quad_ddr_top #(
 
     wire [3:0] channel_memory_ready;
 
-    wire [4*DATA_WIDTH-1:0] channel_read_data;
+    // Channel controller outputs
+    wire [4*DATA_WIDTH-1:0] controller_read_data;
+    wire [3:0] controller_read_valid;
+    wire [3:0] controller_write_done;
 
-    wire [3:0] channel_read_valid;
-    wire [3:0] channel_write_done;
+    // Channel interface outputs
+    wire [4*DATA_WIDTH-1:0] interface_read_data;
+    wire [3:0] interface_read_valid;
+    wire [3:0] interface_write_done;
 
     // -----------------------------------------
     // HOST TRANSACTION TRACKING
@@ -131,23 +136,25 @@ module quad_ddr_top #(
 
                 .memory_ready(channel_memory_ready[i]),
 
-                .memory_read_data(
-                    channel_read_data[
-                        i*DATA_WIDTH +: DATA_WIDTH
-                    ]
-                ),
+               .memory_read_data(
+    controller_read_data[
+        i*DATA_WIDTH +: DATA_WIDTH
+    ]
+),
 
-                .memory_read_valid(channel_read_valid[i]),
+.memory_read_valid(controller_read_valid[i]),
 
-                .memory_write_done(channel_write_done[i]),
+.memory_write_done(controller_write_done[i]),
 
-                .read_data(
-                    channel_read_data[
-                        i*DATA_WIDTH +: DATA_WIDTH
-                    ]
-                ),
+.read_data(
+    interface_read_data[
+        i*DATA_WIDTH +: DATA_WIDTH
+    ]
+),
 
-                .read_valid(channel_read_valid[i]),
+.read_valid(interface_read_valid[i]),
+
+.write_done(interface_write_done[i])
 
                 .write_done(channel_write_done[i])
 
@@ -184,14 +191,14 @@ module quad_ddr_top #(
                 .memory_ready(channel_memory_ready[i]),
 
                 .memory_read_data(
-                    channel_read_data[
-                        i*DATA_WIDTH +: DATA_WIDTH
-                    ]
-                ),
+    controller_read_data[
+        i*DATA_WIDTH +: DATA_WIDTH
+    ]
+),
 
-                .memory_read_valid(channel_read_valid[i]),
+.memory_read_valid(controller_read_valid[i]),
 
-                .memory_write_done(channel_write_done[i])
+.memory_write_done(controller_write_done[i])
 
             );
 
@@ -228,9 +235,8 @@ module quad_ddr_top #(
             else if (
                 transaction_active &&
                 (
-                    channel_read_valid[active_channel] ||
-                    channel_write_done[active_channel]
-                )
+                   interface_read_valid[active_channel] ||
+interface_write_done[active_channel]
             ) begin
 
                 transaction_active <= 0;
@@ -245,17 +251,16 @@ module quad_ddr_top #(
     // HOST RESPONSE MULTIPLEXER
     // -----------------------------------------
 
-    assign read_data =
-        channel_read_data[
-            active_channel*DATA_WIDTH +: DATA_WIDTH
-        ];
+   assign read_data =
+    interface_read_data[
+        active_channel*DATA_WIDTH +: DATA_WIDTH
+    ];
 
     assign read_valid =
-        transaction_active &&
-        channel_read_valid[active_channel];
+    transaction_active &&
+    interface_read_valid[active_channel];
 
     assign write_done =
-        transaction_active &&
-        channel_write_done[active_channel];
-
+    transaction_active &&
+    interface_write_done[active_channel];
 endmodule
