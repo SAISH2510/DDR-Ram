@@ -1,90 +1,142 @@
+`timescale 1ns/1ps
+
 module quad_ddr_top #(
-    parameter ADDR_WIDTH = 16,
-    parameter DATA_WIDTH = 64,
-    parameter CHANNEL_ADDR_WIDTH = 14
+    parameter CHANNEL_ADDR_WIDTH = 14,
+    parameter DATA_WIDTH = 64
 )(
     input wire clk,
     input wire rst,
 
-    // Host request interface
-    input wire request_valid,
-    input wire write_enable,
+    // =====================================
+    // CHANNEL 0 HOST INTERFACE
+    // =====================================
+    input wire ch0_write_en,
+    input wire ch0_read_en,
+    input wire [CHANNEL_ADDR_WIDTH-1:0] ch0_address,
+    input wire [DATA_WIDTH-1:0] ch0_write_data,
 
-    input wire [ADDR_WIDTH-1:0] address,
-    input wire [DATA_WIDTH-1:0] write_data,
+    output wire ch0_ready,
+    output wire [DATA_WIDTH-1:0] ch0_read_data,
+    output wire ch0_read_valid,
+    output wire ch0_write_done,
 
-    output wire request_ready,
+    // =====================================
+    // CHANNEL 1 HOST INTERFACE
+    // =====================================
+    input wire ch1_write_en,
+    input wire ch1_read_en,
+    input wire [CHANNEL_ADDR_WIDTH-1:0] ch1_address,
+    input wire [DATA_WIDTH-1:0] ch1_write_data,
 
-    // Host response interface
-    output wire [DATA_WIDTH-1:0] read_data,
-    output wire read_valid,
-    output wire write_done
+    output wire ch1_ready,
+    output wire [DATA_WIDTH-1:0] ch1_read_data,
+    output wire ch1_read_valid,
+    output wire ch1_write_done,
+
+    // =====================================
+    // CHANNEL 2 HOST INTERFACE
+    // =====================================
+    input wire ch2_write_en,
+    input wire ch2_read_en,
+    input wire [CHANNEL_ADDR_WIDTH-1:0] ch2_address,
+    input wire [DATA_WIDTH-1:0] ch2_write_data,
+
+    output wire ch2_ready,
+    output wire [DATA_WIDTH-1:0] ch2_read_data,
+    output wire ch2_read_valid,
+    output wire ch2_write_done,
+
+    // =====================================
+    // CHANNEL 3 HOST INTERFACE
+    // =====================================
+    input wire ch3_write_en,
+    input wire ch3_read_en,
+    input wire [CHANNEL_ADDR_WIDTH-1:0] ch3_address,
+    input wire [DATA_WIDTH-1:0] ch3_write_data,
+
+    output wire ch3_ready,
+    output wire [DATA_WIDTH-1:0] ch3_read_data,
+    output wire ch3_read_valid,
+    output wire ch3_write_done
 );
 
-    // -----------------------------------------
-    // ADDRESS MAPPING
-    // -----------------------------------------
+    // =====================================
+    // INTERNAL HOST SIGNALS
+    // =====================================
 
-    wire [1:0] channel_select;
-
-    wire [CHANNEL_ADDR_WIDTH-1:0] local_address;
-
-    memory_mapper #(
-        .ADDR_WIDTH(ADDR_WIDTH)
-    ) MAPPER (
-
-        .address(address),
-
-        .channel_select(channel_select),
-
-        .local_address(local_address)
-
-    );
-
-    // -----------------------------------------
-    // CHANNEL SIGNALS
-    // -----------------------------------------
+    wire [3:0] host_request_valid;
+    wire [3:0] host_request_write;
 
     wire [3:0] channel_request_ready;
+
+    wire [4*CHANNEL_ADDR_WIDTH-1:0] host_address;
+    wire [4*DATA_WIDTH-1:0] host_write_data;
+
+    // =====================================
+    // CHANNEL INTERFACE TO CONTROLLER
+    // =====================================
 
     wire [3:0] channel_memory_valid;
     wire [3:0] channel_memory_write;
 
     wire [4*CHANNEL_ADDR_WIDTH-1:0] channel_memory_address;
-
     wire [4*DATA_WIDTH-1:0] channel_memory_write_data;
 
     wire [3:0] channel_memory_ready;
 
-    // Channel controller outputs
+    // =====================================
+    // CONTROLLER OUTPUT SIGNALS
+    // =====================================
+
     wire [4*DATA_WIDTH-1:0] controller_read_data;
     wire [3:0] controller_read_valid;
     wire [3:0] controller_write_done;
 
-    // Channel interface outputs
+    // =====================================
+    // CHANNEL INTERFACE OUTPUT SIGNALS
+    // =====================================
+
     wire [4*DATA_WIDTH-1:0] interface_read_data;
     wire [3:0] interface_read_valid;
     wire [3:0] interface_write_done;
 
-    // -----------------------------------------
-    // HOST TRANSACTION TRACKING
-    // -----------------------------------------
 
-    reg transaction_active;
+    // =====================================
+    // CONNECT HOST INPUTS
+    // =====================================
 
-    reg [1:0] active_channel;
+    assign host_request_valid = {
+        (ch3_write_en | ch3_read_en),
+        (ch2_write_en | ch2_read_en),
+        (ch1_write_en | ch1_read_en),
+        (ch0_write_en | ch0_read_en)
+    };
 
-    wire selected_channel_ready;
+    assign host_request_write = {
+        ch3_write_en,
+        ch2_write_en,
+        ch1_write_en,
+        ch0_write_en
+    };
 
-    assign selected_channel_ready =
-        channel_request_ready[channel_select];
+    assign host_address = {
+        ch3_address,
+        ch2_address,
+        ch1_address,
+        ch0_address
+    };
 
-    assign request_ready =
-        !transaction_active && selected_channel_ready;
+    assign host_write_data = {
+        ch3_write_data,
+        ch2_write_data,
+        ch1_write_data,
+        ch0_write_data
+    };
 
-    // -----------------------------------------
-    // FOUR CHANNELS
-    // -----------------------------------------
+
+    // =====================================
+    // FOUR INDEPENDENT CHANNELS
+    // =====================================
 
     genvar i;
 
@@ -104,17 +156,21 @@ module quad_ddr_top #(
                 .clk(clk),
                 .rst(rst),
 
-                .request_valid(
-                    request_valid &&
-                    request_ready &&
-                    (channel_select == i)
+                .request_valid(host_request_valid[i]),
+
+                .request_write(host_request_write[i]),
+
+                .address(
+                    host_address[
+                        i*CHANNEL_ADDR_WIDTH +: CHANNEL_ADDR_WIDTH
+                    ]
                 ),
 
-                .request_write(write_enable),
-
-                .address(local_address),
-
-                .write_data(write_data),
+                .write_data(
+                    host_write_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
 
                 .request_ready(channel_request_ready[i]),
 
@@ -136,29 +192,28 @@ module quad_ddr_top #(
 
                 .memory_ready(channel_memory_ready[i]),
 
-               .memory_read_data(
-    controller_read_data[
-        i*DATA_WIDTH +: DATA_WIDTH
-    ]
-),
+                .memory_read_data(
+                    controller_read_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
 
-.memory_read_valid(controller_read_valid[i]),
+                .memory_read_valid(controller_read_valid[i]),
 
-.memory_write_done(controller_write_done[i]),
+                .memory_write_done(controller_write_done[i]),
 
-.read_data(
-    interface_read_data[
-        i*DATA_WIDTH +: DATA_WIDTH
-    ]
-),
+                .read_data(
+                    interface_read_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
 
-.read_valid(interface_read_valid[i]),
+                .read_valid(interface_read_valid[i]),
 
-.write_done(interface_write_done[i])
-
-                .write_done(channel_write_done[i])
+                .write_done(interface_write_done[i])
 
             );
+
 
             // ---------------------------------
             // CHANNEL MEMORY CONTROLLER
@@ -191,14 +246,14 @@ module quad_ddr_top #(
                 .memory_ready(channel_memory_ready[i]),
 
                 .memory_read_data(
-    controller_read_data[
-        i*DATA_WIDTH +: DATA_WIDTH
-    ]
-),
+                    controller_read_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
 
-.memory_read_valid(controller_read_valid[i]),
+                .memory_read_valid(controller_read_valid[i]),
 
-.memory_write_done(controller_write_done[i])
+                .memory_write_done(controller_write_done[i])
 
             );
 
@@ -206,61 +261,29 @@ module quad_ddr_top #(
 
     endgenerate
 
-    // -----------------------------------------
-    // HOST TRANSACTION CONTROL
-    // -----------------------------------------
 
-    always @(posedge clk) begin
+    // =====================================
+    // HOST OUTPUT CONNECTIONS
+    // =====================================
 
-        if (rst) begin
+    assign ch0_ready      = channel_request_ready[0];
+    assign ch1_ready      = channel_request_ready[1];
+    assign ch2_ready      = channel_request_ready[2];
+    assign ch3_ready      = channel_request_ready[3];
 
-            transaction_active <= 0;
-            active_channel <= 0;
+    assign ch0_read_data  = interface_read_data[0*DATA_WIDTH +: DATA_WIDTH];
+    assign ch1_read_data  = interface_read_data[1*DATA_WIDTH +: DATA_WIDTH];
+    assign ch2_read_data  = interface_read_data[2*DATA_WIDTH +: DATA_WIDTH];
+    assign ch3_read_data  = interface_read_data[3*DATA_WIDTH +: DATA_WIDTH];
 
-        end else begin
+    assign ch0_read_valid = interface_read_valid[0];
+    assign ch1_read_valid = interface_read_valid[1];
+    assign ch2_read_valid = interface_read_valid[2];
+    assign ch3_read_valid = interface_read_valid[3];
 
-            // Accept a new host request
-            if (
-                request_valid &&
-                request_ready
-            ) begin
+    assign ch0_write_done = interface_write_done[0];
+    assign ch1_write_done = interface_write_done[1];
+    assign ch2_write_done = interface_write_done[2];
+    assign ch3_write_done = interface_write_done[3];
 
-                transaction_active <= 1;
-
-                active_channel <= channel_select;
-
-            end
-
-            // Complete the outstanding transaction
-            else if (
-                transaction_active &&
-                (
-                   interface_read_valid[active_channel] ||
-interface_write_done[active_channel]
-            ) begin
-
-                transaction_active <= 0;
-
-            end
-
-        end
-
-    end
-
-    // -----------------------------------------
-    // HOST RESPONSE MULTIPLEXER
-    // -----------------------------------------
-
-   assign read_data =
-    interface_read_data[
-        active_channel*DATA_WIDTH +: DATA_WIDTH
-    ];
-
-    assign read_valid =
-    transaction_active &&
-    interface_read_valid[active_channel];
-
-    assign write_done =
-    transaction_active &&
-    interface_write_done[active_channel];
 endmodule
