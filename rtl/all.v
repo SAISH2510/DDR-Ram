@@ -7,9 +7,7 @@ module quad_ddr_top #(
     input wire clk,
     input wire rst,
 
-    // =====================================
     // CHANNEL 0 HOST INTERFACE
-    // =====================================
     input wire ch0_write_en,
     input wire ch0_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch0_address,
@@ -20,9 +18,7 @@ module quad_ddr_top #(
     output wire ch0_read_valid,
     output wire ch0_write_done,
 
-    // =====================================
     // CHANNEL 1 HOST INTERFACE
-    // =====================================
     input wire ch1_write_en,
     input wire ch1_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch1_address,
@@ -33,9 +29,7 @@ module quad_ddr_top #(
     output wire ch1_read_valid,
     output wire ch1_write_done,
 
-    // =====================================
     // CHANNEL 2 HOST INTERFACE
-    // =====================================
     input wire ch2_write_en,
     input wire ch2_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch2_address,
@@ -46,9 +40,7 @@ module quad_ddr_top #(
     output wire ch2_read_valid,
     output wire ch2_write_done,
 
-    // =====================================
     // CHANNEL 3 HOST INTERFACE
-    // =====================================
     input wire ch3_write_en,
     input wire ch3_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch3_address,
@@ -60,9 +52,9 @@ module quad_ddr_top #(
     output wire ch3_write_done
 );
 
-    // =====================================
-    // INTERNAL HOST SIGNALS
-    // =====================================
+    // =================================================
+    // HOST REQUEST SIGNALS
+    // =================================================
 
     wire [3:0] host_request_valid;
     wire [3:0] host_request_write;
@@ -72,9 +64,9 @@ module quad_ddr_top #(
     wire [4*CHANNEL_ADDR_WIDTH-1:0] host_address;
     wire [4*DATA_WIDTH-1:0] host_write_data;
 
-    // =====================================
-    // CHANNEL INTERFACE TO CONTROLLER
-    // =====================================
+    // =================================================
+    // CHANNEL INTERFACE SIGNALS
+    // =================================================
 
     wire [3:0] channel_memory_valid;
     wire [3:0] channel_memory_write;
@@ -84,26 +76,34 @@ module quad_ddr_top #(
 
     wire [3:0] channel_memory_ready;
 
-    // =====================================
-    // CONTROLLER OUTPUT SIGNALS
-    // =====================================
+    // =================================================
+    // CONTROLLER SIGNALS
+    // =================================================
 
     wire [4*DATA_WIDTH-1:0] controller_read_data;
     wire [3:0] controller_read_valid;
     wire [3:0] controller_write_done;
 
-    // =====================================
-    // CHANNEL INTERFACE OUTPUT SIGNALS
-    // =====================================
+    // =================================================
+    // DDR SIGNALS
+    // =================================================
+
+    wire [4*DATA_WIDTH-1:0] ddr_write_data_bus;
+    wire [3:0] ddr_write_valid;
+    wire [3:0] ddr_write_ready;
+
+    wire [4*DATA_WIDTH-1:0] ddr_read_data_bus;
+    wire [3:0] ddr_read_valid;
+
+    wire [3:0] ddr_input_ready;
 
     wire [4*DATA_WIDTH-1:0] interface_read_data;
     wire [3:0] interface_read_valid;
     wire [3:0] interface_write_done;
 
-
-    // =====================================
-    // CONNECT HOST INPUTS
-    // =====================================
+    // =================================================
+    // HOST INPUT CONNECTIONS
+    // =================================================
 
     assign host_request_valid = {
         (ch3_write_en | ch3_read_en),
@@ -133,10 +133,9 @@ module quad_ddr_top #(
         ch0_write_data
     };
 
-
-    // =====================================
+    // =================================================
     // FOUR INDEPENDENT CHANNELS
-    // =====================================
+    // =================================================
 
     genvar i;
 
@@ -144,9 +143,84 @@ module quad_ddr_top #(
 
         for (i = 0; i < 4; i = i + 1) begin : CHANNELS
 
-            // ---------------------------------
+            // -----------------------------------------
+            // DDR INTERFACE
+            // -----------------------------------------
+
+            ddr_interface #(
+                .DATA_WIDTH(DATA_WIDTH/2)
+            ) DDR_IF (
+
+                .clk(clk),
+                .rst(rst),
+
+                // Rising and falling write portions
+                .write_rise(
+                    channel_memory_write_data[
+                        i*DATA_WIDTH +: DATA_WIDTH/2
+                    ]
+                ),
+
+                .write_fall(
+                    channel_memory_write_data[
+                        i*DATA_WIDTH + DATA_WIDTH/2 +: DATA_WIDTH/2
+                    ]
+                ),
+
+                .write_valid(
+                    channel_memory_valid[i] &&
+                    channel_memory_write[i]
+                ),
+
+                .write_ready(ddr_input_ready[i]),
+
+                // Read data from controller
+                .read_rise(
+                    controller_read_data[
+                        i*DATA_WIDTH +: DATA_WIDTH/2
+                    ]
+                ),
+
+                .read_fall(
+                    controller_read_data[
+                        i*DATA_WIDTH + DATA_WIDTH/2 +: DATA_WIDTH/2
+                    ]
+                ),
+
+                .read_valid(controller_read_valid[i]),
+
+                // DDR write outputs
+                .ddr_write_rise(),
+
+                .ddr_write_fall(),
+
+                .ddr_write_data(
+                    ddr_write_data_bus[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
+
+                .ddr_write_valid(ddr_write_valid[i]),
+
+                .ddr_write_ready(channel_memory_ready[i]),
+
+                // DDR read outputs
+                .ddr_read_data(
+                    ddr_read_data_bus[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
+
+                .ddr_read_valid(ddr_read_valid[i]),
+
+                .ddr_read_ready(1'b1)
+
+            );
+
+
+            // -----------------------------------------
             // CHANNEL INTERFACE
-            // ---------------------------------
+            // -----------------------------------------
 
             channel_interface #(
                 .ADDR_WIDTH(CHANNEL_ADDR_WIDTH),
@@ -190,15 +264,22 @@ module quad_ddr_top #(
                     ]
                 ),
 
-                .memory_ready(channel_memory_ready[i]),
+                // Write: DDR input readiness
+                // Read: controller readiness
+                .memory_ready(
+                    channel_memory_write[i] ?
+                    ddr_input_ready[i] :
+                    channel_memory_ready[i]
+                ),
 
+                // DDR reconstructed read data
                 .memory_read_data(
-                    controller_read_data[
+                    ddr_read_data_bus[
                         i*DATA_WIDTH +: DATA_WIDTH
                     ]
                 ),
 
-                .memory_read_valid(controller_read_valid[i]),
+                .memory_read_valid(ddr_read_valid[i]),
 
                 .memory_write_done(controller_write_done[i]),
 
@@ -215,9 +296,9 @@ module quad_ddr_top #(
             );
 
 
-            // ---------------------------------
+            // -----------------------------------------
             // CHANNEL MEMORY CONTROLLER
-            // ---------------------------------
+            // -----------------------------------------
 
             channel_controller #(
                 .ADDR_WIDTH(CHANNEL_ADDR_WIDTH),
@@ -227,7 +308,13 @@ module quad_ddr_top #(
                 .clk(clk),
                 .rst(rst),
 
-                .memory_valid(channel_memory_valid[i]),
+                // Writes come from DDR.
+                // Reads are issued directly.
+                .memory_valid(
+                    channel_memory_write[i] ?
+                    ddr_write_valid[i] :
+                    channel_memory_valid[i]
+                ),
 
                 .memory_write(channel_memory_write[i]),
 
@@ -238,7 +325,7 @@ module quad_ddr_top #(
                 ),
 
                 .memory_write_data(
-                    channel_memory_write_data[
+                    ddr_write_data_bus[
                         i*DATA_WIDTH +: DATA_WIDTH
                     ]
                 ),
@@ -261,20 +348,19 @@ module quad_ddr_top #(
 
     endgenerate
 
-
-    // =====================================
+    // =================================================
     // HOST OUTPUT CONNECTIONS
-    // =====================================
+    // =================================================
 
-    assign ch0_ready      = channel_request_ready[0];
-    assign ch1_ready      = channel_request_ready[1];
-    assign ch2_ready      = channel_request_ready[2];
-    assign ch3_ready      = channel_request_ready[3];
+    assign ch0_ready = channel_request_ready[0];
+    assign ch1_ready = channel_request_ready[1];
+    assign ch2_ready = channel_request_ready[2];
+    assign ch3_ready = channel_request_ready[3];
 
-    assign ch0_read_data  = interface_read_data[0*DATA_WIDTH +: DATA_WIDTH];
-    assign ch1_read_data  = interface_read_data[1*DATA_WIDTH +: DATA_WIDTH];
-    assign ch2_read_data  = interface_read_data[2*DATA_WIDTH +: DATA_WIDTH];
-    assign ch3_read_data  = interface_read_data[3*DATA_WIDTH +: DATA_WIDTH];
+    assign ch0_read_data = interface_read_data[0*DATA_WIDTH +: DATA_WIDTH];
+    assign ch1_read_data = interface_read_data[1*DATA_WIDTH +: DATA_WIDTH];
+    assign ch2_read_data = interface_read_data[2*DATA_WIDTH +: DATA_WIDTH];
+    assign ch3_read_data = interface_read_data[3*DATA_WIDTH +: DATA_WIDTH];
 
     assign ch0_read_valid = interface_read_valid[0];
     assign ch1_read_valid = interface_read_valid[1];
@@ -541,43 +627,80 @@ assign local_address = address[ADDR_WIDTH-1:2];
 
 endmodule
 
+`timescale 1ns/1ps
+
 module ddr_interface #(
     parameter DATA_WIDTH = 32
 )(
     input wire clk,
     input wire rst,
 
-    // Write data from controller
+    // =====================================
+    // WRITE INPUT
+    // =====================================
+
     input wire [DATA_WIDTH-1:0] write_rise,
     input wire [DATA_WIDTH-1:0] write_fall,
 
-    // Read data from memory
+    input wire write_valid,
+    output wire write_ready,
+
+    // =====================================
+    // READ INPUT
+    // =====================================
+
     input wire [DATA_WIDTH-1:0] read_rise,
     input wire [DATA_WIDTH-1:0] read_fall,
 
-    // Captured write data
+    input wire read_valid,
+
+    // =====================================
+    // DDR WRITE OUTPUT
+    // =====================================
+
     output wire [DATA_WIDTH-1:0] ddr_write_rise,
     output wire [DATA_WIDTH-1:0] ddr_write_fall,
 
-    // Combined 64-bit write data
-    output wire [2*DATA_WIDTH-1:0] ddr_write_data,
+    output reg [2*DATA_WIDTH-1:0] ddr_write_data,
+    output reg ddr_write_valid,
 
-    // Combined 64-bit read data
-    output wire [2*DATA_WIDTH-1:0] ddr_read_data
+    input wire ddr_write_ready,
+
+    // =====================================
+    // DDR READ OUTPUT
+    // =====================================
+
+    output reg [2*DATA_WIDTH-1:0] ddr_read_data,
+    output reg ddr_read_valid,
+
+    input wire ddr_read_ready
 );
 
-    // Separate rising-edge registers
-    reg [DATA_WIDTH-1:0] write_rise_reg;
-    reg [DATA_WIDTH-1:0] read_rise_reg;
+    // =====================================
+    // INTERNAL REGISTERS
+    // =====================================
 
-    // Separate falling-edge registers
+    reg [DATA_WIDTH-1:0] write_rise_reg;
     reg [DATA_WIDTH-1:0] write_fall_reg;
+
+    reg [DATA_WIDTH-1:0] read_rise_reg;
     reg [DATA_WIDTH-1:0] read_fall_reg;
 
+    reg write_pending;
+    reg read_pending;
 
-    // ---------------------------------------------
-    // RISING EDGE DATA CAPTURE
-    // ---------------------------------------------
+
+    // =====================================
+    // INPUT READY SIGNALS
+    // =====================================
+
+    assign write_ready =
+        !write_pending && !ddr_write_valid;
+
+
+    // =====================================
+    // RISING EDGE PROCESSING
+    // =====================================
 
     always @(posedge clk or posedge rst) begin
 
@@ -586,58 +709,135 @@ module ddr_interface #(
             write_rise_reg <= 0;
             read_rise_reg  <= 0;
 
-        end else begin
+            write_pending <= 0;
+            read_pending  <= 0;
 
-            write_rise_reg <= write_rise;
-            read_rise_reg  <= read_rise;
+            ddr_write_data <= 0;
+            ddr_write_valid <= 0;
+
+            ddr_read_data <= 0;
+            ddr_read_valid <= 0;
+
+        end
+
+        else begin
+
+            // ---------------------------------
+            // WRITE OUTPUT HANDSHAKE
+            // ---------------------------------
+
+            if (ddr_write_valid && ddr_write_ready)
+                ddr_write_valid <= 0;
+
+
+            // ---------------------------------
+            // COMPLETE DDR WRITE WORD
+            // ---------------------------------
+
+            if (write_pending && !ddr_write_valid) begin
+
+                ddr_write_data <= {
+                    write_fall_reg,
+                    write_rise_reg
+                };
+
+                ddr_write_valid <= 1;
+
+                write_pending <= 0;
+
+            end
+
+            // ---------------------------------
+            // ACCEPT NEW WRITE REQUEST
+            // ---------------------------------
+
+            else if (write_valid && write_ready) begin
+
+                write_rise_reg <= write_rise;
+
+                write_pending <= 1;
+
+            end
+
+
+            // ---------------------------------
+            // READ OUTPUT HANDSHAKE
+            // ---------------------------------
+
+            if (ddr_read_valid && ddr_read_ready)
+                ddr_read_valid <= 0;
+
+
+            // ---------------------------------
+            // COMPLETE DDR READ WORD
+            // ---------------------------------
+
+            if (read_pending && !ddr_read_valid) begin
+
+                ddr_read_data <= {
+                    read_fall_reg,
+                    read_rise_reg
+                };
+
+                ddr_read_valid <= 1;
+
+                read_pending <= 0;
+
+            end
+
+            // ---------------------------------
+            // CAPTURE NEW READ REQUEST
+            // ---------------------------------
+
+            else if (read_valid && !read_pending &&
+                     !ddr_read_valid) begin
+
+                read_rise_reg <= read_rise;
+
+                read_pending <= 1;
+
+            end
 
         end
 
     end
 
 
-    // ---------------------------------------------
-    // FALLING EDGE DATA CAPTURE
-    // ---------------------------------------------
+    // =====================================
+    // FALLING EDGE PROCESSING
+    // =====================================
 
     always @(negedge clk or posedge rst) begin
 
         if (rst) begin
 
             write_fall_reg <= 0;
-            read_fall_reg  <= 0;
+            read_fall_reg <= 0;
 
-        end else begin
+        end
 
-            write_fall_reg <= write_fall;
-            read_fall_reg  <= read_fall;
+        else begin
+
+            // Capture falling-edge write data
+            if (write_pending)
+                write_fall_reg <= write_fall;
+
+            // Capture falling-edge read data
+            if (read_pending)
+                read_fall_reg <= read_fall;
 
         end
 
     end
 
 
-    // ---------------------------------------------
+    // =====================================
     // OUTPUT ASSIGNMENTS
-    // ---------------------------------------------
+    // =====================================
 
     assign ddr_write_rise = write_rise_reg;
 
     assign ddr_write_fall = write_fall_reg;
-
-
-    // Rising-edge data occupies lower 32 bits.
-    // Falling-edge data occupies upper 32 bits.
-
-    assign ddr_write_data = {
-        write_fall_reg,
-        write_rise_reg
-    };
-
-    assign ddr_read_data = {
-        read_fall_reg,
-        read_rise_reg
-    };
 
 endmodule
 
