@@ -2,49 +2,54 @@
 
 module quad_ddr_top #(
     parameter CHANNEL_ADDR_WIDTH = 14,
-    parameter DATA_WIDTH = 64
+    parameter DATA_WIDTH = 64,
+    parameter FIFO_DEPTH = 16
 )(
     input wire clk,
     input wire rst,
 
-    // CHANNEL 0 HOST INTERFACE
+    // CHANNEL 0
     input wire ch0_write_en,
     input wire ch0_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch0_address,
     input wire [DATA_WIDTH-1:0] ch0_write_data,
+    input wire ch0_read_ready,
 
     output wire ch0_ready,
     output wire [DATA_WIDTH-1:0] ch0_read_data,
     output wire ch0_read_valid,
     output wire ch0_write_done,
 
-    // CHANNEL 1 HOST INTERFACE
+    // CHANNEL 1
     input wire ch1_write_en,
     input wire ch1_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch1_address,
     input wire [DATA_WIDTH-1:0] ch1_write_data,
+    input wire ch1_read_ready,
 
     output wire ch1_ready,
     output wire [DATA_WIDTH-1:0] ch1_read_data,
     output wire ch1_read_valid,
     output wire ch1_write_done,
 
-    // CHANNEL 2 HOST INTERFACE
+    // CHANNEL 2
     input wire ch2_write_en,
     input wire ch2_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch2_address,
     input wire [DATA_WIDTH-1:0] ch2_write_data,
+    input wire ch2_read_ready,
 
     output wire ch2_ready,
     output wire [DATA_WIDTH-1:0] ch2_read_data,
     output wire ch2_read_valid,
     output wire ch2_write_done,
 
-    // CHANNEL 3 HOST INTERFACE
+    // CHANNEL 3
     input wire ch3_write_en,
     input wire ch3_read_en,
     input wire [CHANNEL_ADDR_WIDTH-1:0] ch3_address,
     input wire [DATA_WIDTH-1:0] ch3_write_data,
+    input wire ch3_read_ready,
 
     output wire ch3_ready,
     output wire [DATA_WIDTH-1:0] ch3_read_data,
@@ -52,100 +57,157 @@ module quad_ddr_top #(
     output wire ch3_write_done
 );
 
-    // =================================================
-    // HOST REQUEST SIGNALS
-    // =================================================
-
-    wire [3:0] host_request_valid;
-    wire [3:0] host_request_write;
-
-    wire [3:0] channel_request_ready;
+    // Host request signals
+    wire [3:0] host_write_en;
+    wire [3:0] host_read_en;
 
     wire [4*CHANNEL_ADDR_WIDTH-1:0] host_address;
     wire [4*DATA_WIDTH-1:0] host_write_data;
 
-    // =================================================
-    // CHANNEL INTERFACE SIGNALS
-    // =================================================
+    wire [3:0] host_ready;
+    wire [3:0] host_read_ready;
+
+    wire [4*DATA_WIDTH-1:0] host_read_data;
+    wire [3:0] host_read_valid;
+    wire [3:0] host_write_done;
+
+    // Channel controller signals
+    wire [3:0] channel_request_valid;
+    wire [3:0] channel_request_write;
+    wire [3:0] channel_request_ready;
+
+    wire [4*CHANNEL_ADDR_WIDTH-1:0] channel_address;
+    wire [4*DATA_WIDTH-1:0] channel_write_data;
 
     wire [3:0] channel_memory_valid;
     wire [3:0] channel_memory_write;
+    wire [3:0] channel_memory_ready;
 
     wire [4*CHANNEL_ADDR_WIDTH-1:0] channel_memory_address;
     wire [4*DATA_WIDTH-1:0] channel_memory_write_data;
-
-    wire [3:0] channel_memory_ready;
-
-    // =================================================
-    // CONTROLLER SIGNALS
-    // =================================================
 
     wire [4*DATA_WIDTH-1:0] controller_read_data;
     wire [3:0] controller_read_valid;
     wire [3:0] controller_write_done;
 
-    // =================================================
-    // DDR SIGNALS
-    // =================================================
-
+    // DDR signals
     wire [4*DATA_WIDTH-1:0] ddr_write_data_bus;
     wire [3:0] ddr_write_valid;
     wire [3:0] ddr_write_ready;
 
     wire [4*DATA_WIDTH-1:0] ddr_read_data_bus;
     wire [3:0] ddr_read_valid;
-
     wire [3:0] ddr_input_ready;
 
     wire [4*DATA_WIDTH-1:0] interface_read_data;
     wire [3:0] interface_read_valid;
     wire [3:0] interface_write_done;
 
-    // =================================================
-    // HOST INPUT CONNECTIONS
-    // =================================================
-
-    assign host_request_valid = {
-        (ch3_write_en | ch3_read_en),
-        (ch2_write_en | ch2_read_en),
-        (ch1_write_en | ch1_read_en),
-        (ch0_write_en | ch0_read_en)
+    // Host connections
+    assign host_write_en = {
+        ch3_write_en, ch2_write_en,
+        ch1_write_en, ch0_write_en
     };
 
-    assign host_request_write = {
-        ch3_write_en,
-        ch2_write_en,
-        ch1_write_en,
-        ch0_write_en
+    assign host_read_en = {
+        ch3_read_en, ch2_read_en,
+        ch1_read_en, ch0_read_en
     };
 
     assign host_address = {
-        ch3_address,
-        ch2_address,
-        ch1_address,
-        ch0_address
+        ch3_address, ch2_address,
+        ch1_address, ch0_address
     };
 
     assign host_write_data = {
-        ch3_write_data,
-        ch2_write_data,
-        ch1_write_data,
-        ch0_write_data
+        ch3_write_data, ch2_write_data,
+        ch1_write_data, ch0_write_data
     };
 
-    // =================================================
-    // FOUR INDEPENDENT CHANNELS
-    // =================================================
+    assign host_read_ready = {
+        ch3_read_ready, ch2_read_ready,
+        ch1_read_ready, ch0_read_ready
+    };
 
+    // Four independent channels
     genvar i;
 
     generate
-
         for (i = 0; i < 4; i = i + 1) begin : CHANNELS
 
-            // -----------------------------------------
+            // -------------------------------------
+            // FIFO ADAPTER
+            // -------------------------------------
+
+            channel_fifo_adapter #(
+                .ADDR_WIDTH(CHANNEL_ADDR_WIDTH),
+                .DATA_WIDTH(DATA_WIDTH),
+                .FIFO_DEPTH(FIFO_DEPTH)
+            ) FIFO_ADAPTER (
+
+                .clk(clk),
+                .rst(rst),
+
+                .host_write_en(host_write_en[i]),
+                .host_read_en(host_read_en[i]),
+
+                .host_address(
+                    host_address[
+                        i*CHANNEL_ADDR_WIDTH +: CHANNEL_ADDR_WIDTH
+                    ]
+                ),
+
+                .host_write_data(
+                    host_write_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
+
+                .host_ready(host_ready[i]),
+
+                .host_read_ready(host_read_ready[i]),
+
+                .host_read_data(
+                    host_read_data[i*DATA_WIDTH +: DATA_WIDTH]
+                ),
+
+                .host_read_valid(host_read_valid[i]),
+                .host_write_done(host_write_done[i]),
+
+                // Channel interface
+                .channel_request_valid(channel_request_valid[i]),
+                .channel_request_write(channel_request_write[i]),
+
+                .channel_address(
+                    channel_address[
+                        i*CHANNEL_ADDR_WIDTH +: CHANNEL_ADDR_WIDTH
+                    ]
+                ),
+
+                .channel_write_data(
+                    channel_write_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
+
+                .channel_request_ready(channel_request_ready[i]),
+
+                // Responses from channel interface
+                .interface_read_data(
+                    interface_read_data[
+                        i*DATA_WIDTH +: DATA_WIDTH
+                    ]
+                ),
+
+                .interface_read_valid(interface_read_valid[i]),
+                .interface_write_done(interface_write_done[i])
+
+            );
+
+
+            // -------------------------------------
             // DDR INTERFACE
-            // -----------------------------------------
+            // -------------------------------------
 
             ddr_interface #(
                 .DATA_WIDTH(DATA_WIDTH/2)
@@ -154,7 +216,6 @@ module quad_ddr_top #(
                 .clk(clk),
                 .rst(rst),
 
-                // Rising and falling write portions
                 .write_rise(
                     channel_memory_write_data[
                         i*DATA_WIDTH +: DATA_WIDTH/2
@@ -174,7 +235,6 @@ module quad_ddr_top #(
 
                 .write_ready(ddr_input_ready[i]),
 
-                // Read data from controller
                 .read_rise(
                     controller_read_data[
                         i*DATA_WIDTH +: DATA_WIDTH/2
@@ -189,9 +249,7 @@ module quad_ddr_top #(
 
                 .read_valid(controller_read_valid[i]),
 
-                // DDR write outputs
                 .ddr_write_rise(),
-
                 .ddr_write_fall(),
 
                 .ddr_write_data(
@@ -201,10 +259,8 @@ module quad_ddr_top #(
                 ),
 
                 .ddr_write_valid(ddr_write_valid[i]),
-
                 .ddr_write_ready(channel_memory_ready[i]),
 
-                // DDR read outputs
                 .ddr_read_data(
                     ddr_read_data_bus[
                         i*DATA_WIDTH +: DATA_WIDTH
@@ -212,15 +268,14 @@ module quad_ddr_top #(
                 ),
 
                 .ddr_read_valid(ddr_read_valid[i]),
-
                 .ddr_read_ready(1'b1)
 
             );
 
 
-            // -----------------------------------------
+            // -------------------------------------
             // CHANNEL INTERFACE
-            // -----------------------------------------
+            // -------------------------------------
 
             channel_interface #(
                 .ADDR_WIDTH(CHANNEL_ADDR_WIDTH),
@@ -230,18 +285,17 @@ module quad_ddr_top #(
                 .clk(clk),
                 .rst(rst),
 
-                .request_valid(host_request_valid[i]),
-
-                .request_write(host_request_write[i]),
+                .request_valid(channel_request_valid[i]),
+                .request_write(channel_request_write[i]),
 
                 .address(
-                    host_address[
+                    channel_address[
                         i*CHANNEL_ADDR_WIDTH +: CHANNEL_ADDR_WIDTH
                     ]
                 ),
 
                 .write_data(
-                    host_write_data[
+                    channel_write_data[
                         i*DATA_WIDTH +: DATA_WIDTH
                     ]
                 ),
@@ -249,7 +303,6 @@ module quad_ddr_top #(
                 .request_ready(channel_request_ready[i]),
 
                 .memory_valid(channel_memory_valid[i]),
-
                 .memory_write(channel_memory_write[i]),
 
                 .memory_address(
@@ -264,15 +317,12 @@ module quad_ddr_top #(
                     ]
                 ),
 
-                // Write: DDR input readiness
-                // Read: controller readiness
                 .memory_ready(
                     channel_memory_write[i] ?
                     ddr_input_ready[i] :
                     channel_memory_ready[i]
                 ),
 
-                // DDR reconstructed read data
                 .memory_read_data(
                     ddr_read_data_bus[
                         i*DATA_WIDTH +: DATA_WIDTH
@@ -280,25 +330,21 @@ module quad_ddr_top #(
                 ),
 
                 .memory_read_valid(ddr_read_valid[i]),
-
                 .memory_write_done(controller_write_done[i]),
 
-                .read_data(
-                    interface_read_data[
-                        i*DATA_WIDTH +: DATA_WIDTH
-                    ]
-                ),
+                .read_data(interface_read_data[
+                    i*DATA_WIDTH +: DATA_WIDTH
+                ]),
 
                 .read_valid(interface_read_valid[i]),
-
                 .write_done(interface_write_done[i])
 
             );
 
 
-            // -----------------------------------------
+            // -------------------------------------
             // CHANNEL MEMORY CONTROLLER
-            // -----------------------------------------
+            // -------------------------------------
 
             channel_controller #(
                 .ADDR_WIDTH(CHANNEL_ADDR_WIDTH),
@@ -308,8 +354,6 @@ module quad_ddr_top #(
                 .clk(clk),
                 .rst(rst),
 
-                // Writes come from DDR.
-                // Reads are issued directly.
                 .memory_valid(
                     channel_memory_write[i] ?
                     ddr_write_valid[i] :
@@ -339,38 +383,254 @@ module quad_ddr_top #(
                 ),
 
                 .memory_read_valid(controller_read_valid[i]),
-
                 .memory_write_done(controller_write_done[i])
 
             );
 
         end
-
     endgenerate
 
-    // =================================================
-    // HOST OUTPUT CONNECTIONS
-    // =================================================
+    // Host outputs
+    assign ch0_ready = host_ready[0];
+    assign ch1_ready = host_ready[1];
+    assign ch2_ready = host_ready[2];
+    assign ch3_ready = host_ready[3];
 
-    assign ch0_ready = channel_request_ready[0];
-    assign ch1_ready = channel_request_ready[1];
-    assign ch2_ready = channel_request_ready[2];
-    assign ch3_ready = channel_request_ready[3];
+    assign ch0_read_data = host_read_data[0*DATA_WIDTH +: DATA_WIDTH];
+    assign ch1_read_data = host_read_data[1*DATA_WIDTH +: DATA_WIDTH];
+    assign ch2_read_data = host_read_data[2*DATA_WIDTH +: DATA_WIDTH];
+    assign ch3_read_data = host_read_data[3*DATA_WIDTH +: DATA_WIDTH];
 
-    assign ch0_read_data = interface_read_data[0*DATA_WIDTH +: DATA_WIDTH];
-    assign ch1_read_data = interface_read_data[1*DATA_WIDTH +: DATA_WIDTH];
-    assign ch2_read_data = interface_read_data[2*DATA_WIDTH +: DATA_WIDTH];
-    assign ch3_read_data = interface_read_data[3*DATA_WIDTH +: DATA_WIDTH];
+    assign ch0_read_valid = host_read_valid[0];
+    assign ch1_read_valid = host_read_valid[1];
+    assign ch2_read_valid = host_read_valid[2];
+    assign ch3_read_valid = host_read_valid[3];
 
-    assign ch0_read_valid = interface_read_valid[0];
-    assign ch1_read_valid = interface_read_valid[1];
-    assign ch2_read_valid = interface_read_valid[2];
-    assign ch3_read_valid = interface_read_valid[3];
+    assign ch0_write_done = host_write_done[0];
+    assign ch1_write_done = host_write_done[1];
+    assign ch2_write_done = host_write_done[2];
+    assign ch3_write_done = host_write_done[3];
 
-    assign ch0_write_done = interface_write_done[0];
-    assign ch1_write_done = interface_write_done[1];
-    assign ch2_write_done = interface_write_done[2];
-    assign ch3_write_done = interface_write_done[3];
+endmodule
+
+module channel_fifo_adapter #(
+    parameter ADDR_WIDTH = 14,
+    parameter DATA_WIDTH = 64,
+    parameter FIFO_DEPTH = 16,
+    parameter WRITE_FIFO_WIDTH = ADDR_WIDTH + DATA_WIDTH
+)(
+    input wire clk,
+    input wire rst,
+
+    // Host interface
+    input wire host_write_en,
+    input wire host_read_en,
+
+    input wire [ADDR_WIDTH-1:0] host_address,
+    input wire [DATA_WIDTH-1:0] host_write_data,
+
+    output wire host_ready,
+
+    input wire host_read_ready,
+
+    output wire [DATA_WIDTH-1:0] host_read_data,
+    output wire host_read_valid,
+    output wire host_write_done,
+
+    // Interface request outputs
+    output wire channel_request_valid,
+    output wire channel_request_write,
+
+    output wire [ADDR_WIDTH-1:0] channel_address,
+    output wire [DATA_WIDTH-1:0] channel_write_data,
+
+    input wire channel_request_ready,
+
+    // Responses from channel interface
+    input wire [DATA_WIDTH-1:0] interface_read_data,
+    input wire interface_read_valid,
+    input wire interface_write_done
+);
+
+    // -----------------------------------------
+    // WRITE FIFO
+    // -----------------------------------------
+
+    wire [WRITE_FIFO_WIDTH-1:0] write_fifo_data_out;
+    wire write_fifo_full;
+    wire write_fifo_empty;
+    wire write_fifo_read_en;
+
+    wire write_fifo_write_en;
+
+    assign write_fifo_write_en =
+        host_write_en && host_ready;
+
+    write_fifo #(
+        .DATA_WIDTH(WRITE_FIFO_WIDTH),
+        .DEPTH(FIFO_DEPTH)
+    ) WRITE_FIFO (
+
+        .clk(clk),
+        .rst(rst),
+
+        .write_en(write_fifo_write_en),
+        .read_en(write_fifo_read_en),
+
+        .write_data({
+            host_address,
+            host_write_data
+        }),
+
+        .read_data(write_fifo_data_out),
+
+        .full(write_fifo_full),
+        .empty(write_fifo_empty)
+
+    );
+
+
+    // -----------------------------------------
+    // WRITE FIFO TO CHANNEL STAGING
+    // -----------------------------------------
+
+    reg [ADDR_WIDTH-1:0] saved_address;
+    reg [DATA_WIDTH-1:0] saved_write_data;
+
+    reg staged_valid;
+    reg fifo_read_pending;
+
+    assign write_fifo_read_en =
+        !write_fifo_empty &&
+        channel_request_ready &&
+        !staged_valid &&
+        !fifo_read_pending;
+
+    always @(posedge clk) begin
+
+        if (rst) begin
+
+            saved_address <= 0;
+            saved_write_data <= 0;
+
+            staged_valid <= 0;
+            fifo_read_pending <= 0;
+
+        end
+
+        else begin
+
+            // Request a FIFO read
+            if (write_fifo_read_en)
+                fifo_read_pending <= 1;
+
+            // FIFO output is valid after the read clock
+            if (fifo_read_pending) begin
+
+                saved_address <=
+                    write_fifo_data_out[WRITE_FIFO_WIDTH-1:DATA_WIDTH];
+
+                saved_write_data <=
+                    write_fifo_data_out[DATA_WIDTH-1:0];
+
+                staged_valid <= 1;
+                fifo_read_pending <= 0;
+
+            end
+
+            // Channel interface accepts staged request
+            if (staged_valid && channel_request_ready)
+                staged_valid <= 0;
+
+        end
+
+    end
+
+
+    // -----------------------------------------
+    // CHANNEL REQUEST SELECTION
+    // -----------------------------------------
+
+    // Queued writes have priority over new reads.
+    assign channel_request_valid =
+        staged_valid ||
+        (
+            host_read_en &&
+            channel_request_ready &&
+            write_fifo_empty &&
+            !fifo_read_pending
+        );
+
+    assign channel_request_write = staged_valid ? 1'b1 : 1'b0;
+
+    assign channel_address =
+        staged_valid ? saved_address : host_address;
+
+    assign channel_write_data =
+        staged_valid ? saved_write_data : host_write_data;
+
+
+    // -----------------------------------------
+    // HOST READY
+    // -----------------------------------------
+
+    // Write requests are accepted into the FIFO.
+    // Reads are accepted directly when the channel
+    // is idle and no queued write is waiting.
+
+    assign host_ready =
+        host_write_en ?
+            !write_fifo_full :
+        host_read_en ?
+            (
+                channel_request_ready &&
+                write_fifo_empty &&
+                !staged_valid &&
+                !fifo_read_pending
+            ) :
+            !write_fifo_full;
+
+
+    // -----------------------------------------
+    // READ FIFO
+    // -----------------------------------------
+
+    wire read_fifo_full;
+    wire read_fifo_empty;
+
+    wire [DATA_WIDTH-1:0] read_fifo_data_out;
+
+    wire read_fifo_write_en;
+    wire read_fifo_read_en;
+
+    assign read_fifo_write_en = interface_read_valid;
+
+    assign read_fifo_read_en =
+        host_read_ready && !read_fifo_empty;
+
+    read_fifo #(
+        .DATA_WIDTH(DATA_WIDTH),
+        .DEPTH(FIFO_DEPTH)
+    ) READ_FIFO (
+
+        .clk(clk),
+        .rst(rst),
+
+        .write_en(read_fifo_write_en),
+        .read_en(read_fifo_read_en),
+
+        .write_data(interface_read_data),
+        .read_data(read_fifo_data_out),
+
+        .full(read_fifo_full),
+        .empty(read_fifo_empty)
+
+    );
+
+    assign host_read_data = read_fifo_data_out;
+    assign host_read_valid = !read_fifo_empty;
+
+    assign host_write_done = interface_write_done;
 
 endmodule
 
